@@ -8,7 +8,7 @@ if (!class_exists('wpMailPlugin')) {
 		var $name = 'Newsletters';
 		var $plugin_base;
 		var $pre = 'wpml';
-		var $version = '4.18.2';
+		var $version = '4.18.3';
 		var $dbversion = '1.2.3';
 		var $debugging = false;			//set to "true" to turn on debugging  
 		var $debug_level = 2; 			//set to 1 for only database errors and var dump; 2 for PHP errors as well
@@ -3314,19 +3314,37 @@ function qp_scheduling() {
 			
 			check_ajax_referer('refreshfields', 'security');
 			
-			// No current_user_can required, this is open to all roles and non-users on the front-end
+			// Subscription form rendering is available to all roles and front-end visitors.
 			
 			global $wpdb, $FieldsList, $Subscriber;
 			$widget_id = sanitize_text_field(wp_unslash($_GET['widget_id']));
-			$instance = map_deep(wp_unslash($_POST['instance']), 'sanitize_text_field');
+			if (isset($_POST['instance']) && !is_array($_POST['instance'])) {
+				wp_die(__('Invalid form instance.', 'wp-mailinglist'), '', array('response' => 400));
+			}
+			$instance = isset($_POST['instance']) ? map_deep(wp_unslash($_POST['instance']), 'sanitize_text_field') : array();
+			if (isset($instance['lists'])) {
+				$instance_lists = $this -> normalize_mailinglist_ids($instance['lists']);
+				if ($instance_lists === false) {
+					wp_die(__('Invalid mailing list IDs.', 'wp-mailinglist'), '', array('response' => 400));
+				}
+				$instance['lists'] = implode(',', $instance_lists);
+			}
+			$list_id = isset($_POST['list_id']) ? wp_unslash($_POST['list_id']) : array();
+			if ($list_id !== 'all') {
+				$list_id = $this -> normalize_mailinglist_ids($list_id);
+				if ($list_id === false) {
+					wp_die(__('Invalid mailing list IDs.', 'wp-mailinglist'), '', array('response' => 400));
+				}
+			}
 
-			$Subscriber -> data = map_deep(wp_unslash($_POST), 'sanitize_text_field');
+			$Subscriber -> data = map_deep(wp_unslash($_POST), array($this, 'sanitize_field_request_value'));
 			
 			echo '<div class="newsletters-new-fields">';
 
-			if ($fields = $FieldsList -> fields_by_list(sanitize_text_field(wp_unslash($_POST['list_id'])), "order", "ASC")) {
+			if ($fields = $FieldsList -> fields_by_list($list_id, "order", "ASC")) {
 				foreach ($fields as $field) {
-					$this -> render_field($field -> id, true, $widget_id, true, true, $instance);
+					// Request-supplied instance settings must not expose private lists.
+					$this -> render_field($field -> id, true, $widget_id, true, true, $instance, false, array(), null, null, false);
 				}
 			}
 			
@@ -8546,7 +8564,67 @@ function qp_scheduling() {
 			return false;
 		}
 
-		function render_field($field_id = null, $fieldset = true, $optinid = null, $showcaption = true, $watermark = true, $instance = null, $offsite = false, $errors = array(), $form_id = null, $form_field = null) {
+		function normalize_mailinglist_ids($ids) {
+			if (is_string($ids)) {
+				$ids = explode(',', $ids);
+			} elseif (is_int($ids)) {
+				$ids = array($ids);
+			}
+			if (!is_array($ids)) {
+				return false;
+			}
+
+			$normalized = array();
+			foreach ($ids as $id) {
+				if (!is_string($id) && !is_int($id)) {
+					return false;
+				}
+				$id = trim((string) $id);
+				if ($id === '') {
+					continue;
+				}
+				if (!preg_match('/^[0-9]+$/D', $id) || (int) $id <= 0 || (string) (int) $id !== ltrim($id, '0')) {
+					return false;
+				}
+				$normalized[] = (int) $id;
+			}
+			return array_values(array_unique($normalized));
+		}
+
+		function sanitize_field_request_value($value) {
+			$value = sanitize_text_field($value);
+			// Form values are plain text or arrays, never PHP serialized data.
+			return is_serialized($value) ? '' : $value;
+		}
+
+		function date_field_timestamp($value, $from_request = false) {
+			if (is_string($value) && is_serialized($value)) {
+				if ($from_request) {
+					return false;
+				}
+				// Keep legacy stored dates readable without instantiating any classes.
+				$value = @unserialize(trim($value), array('allowed_classes' => false));
+			}
+
+			if (is_array($value)) {
+				foreach (array('d', 'm', 'y') as $part) {
+					if (!isset($value[$part]) || (!is_string($value[$part]) && !is_int($value[$part])) || !ctype_digit((string) $value[$part])) {
+						return false;
+					}
+				}
+				if (!checkdate((int) $value['m'], (int) $value['d'], (int) $value['y'])) {
+					return false;
+				}
+				$value = sprintf('%04d-%02d-%02d', $value['y'], $value['m'], $value['d']);
+			}
+
+			if (!is_string($value) || $value === '' || $value === '0000-00-00') {
+				return false;
+			}
+			return strtotime($value);
+		}
+
+		function render_field($field_id = null, $fieldset = true, $optinid = null, $showcaption = true, $watermark = true, $instance = null, $offsite = false, $errors = array(), $form_id = null, $form_field = null, $privatelists = true) {
 			global $Html, $Field, $wpmltabindex, $Mailinglist, $Subscriber,
 			${'newsletters_fields_count_' . $optinid}, $newsletters_is_management;
 
@@ -8620,7 +8698,7 @@ function qp_scheduling() {
 								{
 
 									if (!empty($includelists)) {
-										$lists_temp = $Mailinglist -> select(true, $includelists);
+										$lists_temp = $Mailinglist -> select($privatelists, $includelists);
 									} else {
 										$lists_temp = $Mailinglist -> select(false);
 									}
@@ -8787,7 +8865,7 @@ function qp_scheduling() {
 										if (!empty($list)) {
 											switch ($list) {
 												case 'admin'			:
-													$lists = $Mailinglist -> select(true, $adminlists);
+													$lists = $Mailinglist -> select($privatelists, $adminlists);
 													if (!empty($lists)) {
 														foreach ($lists as $list_id => $list_title) {
 															echo '<input type="hidden" name="list_id[]" value="' . $list_id . '" />';
@@ -8796,7 +8874,7 @@ function qp_scheduling() {
 													break;
 												case 'select'			:
 													if (!empty($includelists)) {
-														$lists = $Mailinglist -> select(true, $includelists);
+														$lists = $Mailinglist -> select($privatelists, $includelists);
 													} else {
 														$lists = $Mailinglist -> select(false);
 													}
@@ -8819,7 +8897,7 @@ function qp_scheduling() {
 													break;
 												case 'checkboxes'		:
 													if (!empty($includelists)) {
-														$lists = $Mailinglist -> select(true, $includelists);
+														$lists = $Mailinglist -> select($privatelists, $includelists);
 													} else {
 														$lists = $Mailinglist -> select(false);
 													}
@@ -8867,8 +8945,9 @@ function qp_scheduling() {
 													echo '</label>';
 												}
 
-												$instance['lists'] = array_filter(explode(",", $instance['lists']));
-												$lists = (empty($instance['lists'])) ? $Mailinglist -> select(false) : $Mailinglist -> select(true, $instance['lists']);
+												$instance_lists = $this -> normalize_mailinglist_ids(isset($instance['lists']) ? $instance['lists'] : array());
+												$lists = ($instance_lists === false) ? array() : (empty($instance_lists) ? $Mailinglist -> select(false) : $Mailinglist -> select($privatelists, $instance_lists));
+												$lists = is_array($lists) ? $lists : array();
 
 												if ($list == "checkboxes") {
 													foreach ($lists as $list_id => $list_title) {
@@ -9040,25 +9119,10 @@ function qp_scheduling() {
 						case 'pre_date'			:
 							ob_start();
 
-							$field_value = false;
-							if (!empty($fieldvalue)) {
-								if ($fieldvalue_from_request) {
-									$field_value = $fieldvalue;
-								} elseif (is_string($fieldvalue) && function_exists('is_serialized') && is_serialized($fieldvalue)) {
-									$maybe_unserialized = @unserialize($fieldvalue, array('allowed_classes' => false));
-									$field_value = ($maybe_unserialized !== false || $fieldvalue === 'b:0;') ? $maybe_unserialized : $fieldvalue;
-								} else {
-									$field_value = $fieldvalue;
-								}
-							}
-
+							$date_timestamp = $this -> date_field_timestamp($fieldvalue, $fieldvalue_from_request);
 							$currentDate = "";
-							if (!empty($field_value) && $field_value != "0000-00-00") {
-								if (is_array($field_value)) {
-									$currentDate = date_i18n(get_option('date_format'), strtotime($field_value['d'] . '/' . $field_value['m'] . '/' . $field_value['y']));
-								} else {
-									$currentDate = date_i18n(get_option('date_format'), strtotime($field_value));
-								}
+							if ($date_timestamp !== false) {
+								$currentDate = date_i18n(get_option('date_format'), $date_timestamp);
 							}
 
 							if (!empty($currentDate)) {

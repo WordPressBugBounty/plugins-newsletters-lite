@@ -3,8 +3,8 @@ Contributors: contrid
 Donate link: https://tribulant.com
 Tags: newsletters, email, bulk email, mailing list, subscribers, newsletter, opt-in, subscribe, marketing, auto newsletter, automatic newsletter, autoresponder, campaign, email, email alerts, email subscription, emailing, follow up, newsletter signup, newsletter widget, newsletters, post notification, subscription, bounce, latest posts, insert posts into newsletter
 Requires at least: 3.8
-Tested up to: 7.1
-Stable tag: 4.18.2
+Tested up to: 7.1.4
+Stable tag: 4.18.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html 
 
@@ -236,6 +236,13 @@ If you downloaded it from the WordPress.org website:
 == Changelog ==
 
 See all <a href="https://tribulant.com/docs/wordpress-mailing-list-plugin/31/#doc6">releases and full changelogs</a> in our docs.
+
+= 4.18.3 =
+* SECURITY: Hardened AJAX field refresh against private mailing list disclosure and SQL injection through list_id values by validating IDs and preparing custom field list queries. Reported by Siyang Wu (Patchstack).
+* SECURITY: Fixed authenticated SQL injection through WordPress profile email addresses in subscription forms and widgets. CVE-2026-122063.
+* SECURITY: Added capability and nonce checks to configuration reset and transient deletion requests to prevent unauthorized changes and cross-site request forgery.
+* SECURITY: Fixed authenticated SQL injection through the instance[lists] parameter in AJAX field refresh by validating mailing list IDs and preparing the mailing list selection query. Reported by Zenith-sec (Wordfence). CVE-2026-119064.
+* SECURITY: Fixed authenticated PHP object injection through Date custom fields in the Bootstrap datepicker by rejecting serialized request values and preventing object instantiation when reading legacy stored dates. Reported by Nguyen Quang Tan (Patchstack).
 
 = 4.18.2 =
 * SECURITY: Hardened subscriber lookup, activation, deletion, and unsubscribe queries with prepared statements and normalized subscriber IDs.

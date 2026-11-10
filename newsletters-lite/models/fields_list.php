@@ -200,26 +200,15 @@ if (!class_exists('wpmlFieldsList')) {
         {
             global $wpdb, $Field;
 
-            //$list_id = (empty($list_id)) ? 'all' : $list_id;
-
-            if (!empty($list_id) && is_array($list_id)) {
-                $listidquery = "(";
-                $l = 1;
-
-                foreach ($list_id as $likey => $lival) {
-                    $listidquery .= $wpdb -> prefix . $this -> table . ".list_id = '" . $lival . "'";
-
-                    if ($l < count($list_id)) {
-                        $listidquery .= " OR ";
-                    }
-
-                    $l++;
+            $listidquery = '';
+            if ($list_id !== 'all' && $list_id !== null && $list_id !== false && $list_id !== '') {
+                $ids = $this -> normalize_mailinglist_ids($list_id);
+                if ($ids === false) {
+                    return false;
                 }
-
-                $listidquery .= ") OR";
-            } else {
-                if (is_numeric($list_id)) {
-                    $listidquery = $wpdb -> prefix . $this -> table . ".list_id = '" . $list_id . "' OR";
+                if (!empty($ids)) {
+                    $placeholders = implode(', ', array_fill(0, count($ids), '%d'));
+                    $listidquery = $wpdb -> prepare($wpdb -> prefix . $this -> table . ".list_id IN (" . $placeholders . ") OR", $ids);
                 }
             }
 

@@ -549,7 +549,7 @@ if(!empty($form-> buttontext)) {
 		<?php if (is_user_logged_in()) : ?>
 			<?php $current_user = wp_get_current_user(); ?>
 			<?php global $wpdb; ?>
-			<?php if ($wpdb -> get_row("SELECT * FROM " . $wpdb -> prefix . $Subscriber -> table . " WHERE `email` = '" . $current_user -> user_email . "' AND `user_id` = '" . $current_user -> ID . "'")) : ?>
+			<?php if ($wpdb -> get_row($wpdb -> prepare("SELECT * FROM `" . $wpdb -> prefix . $Subscriber -> table . "` WHERE `email` = %s AND `user_id` = %d", $current_user -> user_email, $current_user -> ID))) : ?>
 				<div class="alert alert-success">
 					<i class="fa fa-check"></i> <?php echo esc_html(sprintf(__('You are already subscribed with email address %s. Go to the %s page to manage your subscription.', 'wp-mailinglist'), '<strong>' . esc_html($current_user -> user_email) . '</strong>', '<a href="' . esc_url_raw($this -> get_managementpost(true)) . '">' . __('manage subscriptions', 'wp-mailinglist') . '</a>')); ?>
 				</div>

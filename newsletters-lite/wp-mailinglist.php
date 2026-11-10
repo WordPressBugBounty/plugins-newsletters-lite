@@ -3,7 +3,7 @@
 /*
 Plugin Name: Newsletters
 Plugin URI: https://tribulant.com/plugins/view/1/
-Version: 4.18.2
+Version: 4.18.3
 Description: This newsletter software by Tribulant allows users to subscribe to multiple mailing lists on your WordPress website. Send newsletters manually or from posts, manage newsletter templates, view a complete history with tracking, import/export subscribers, accept paid subscriptions and much more. Remove limits by buying PRO. Once purchased, to avoid future issues, remove this version and install and use the paid version in its stead. No data will be lost.
 Author: Tribulant
 Author URI: https://tribulant.com
@@ -1349,6 +1349,10 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                             }
                             break;
                         case 'delete_transient'				:
+                            if (!current_user_can('manage_options')) {
+                                wp_die(__('You do not have permission', 'wp-mailinglist'), '', array('response' => 403));
+                            }
+                            check_admin_referer('newsletters_delete_transient');
                             if (!empty($_GET['transient'])) {
                                 delete_transient(sanitize_text_field(wp_unslash($_GET['transient'])));
                                 $this -> redirect(admin_url('admin.php?page=' . $this -> sections -> queue));
@@ -10444,6 +10448,10 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                 do_action('newsletters_admin_settings');
 
                 if (!empty($_GET['reset']) && $_GET['reset'] == 1) {
+                    if (!current_user_can('newsletters_settings')) {
+                        wp_die(__('You do not have permission', 'wp-mailinglist'), '', array('response' => 403));
+                    }
+                    check_admin_referer($this -> sections -> settings . '_reset');
                     $this -> update_options();
                     $this -> redirect($this -> url);
                 }
@@ -10530,7 +10538,7 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                         }
 
                         $this -> update_option('sanitize_content', 1);
-                        $this -> redirect($Html -> retainquery('reset=1', $this -> url), $msg_type, $message);
+                        $this -> redirect(add_query_arg('_wpnonce', wp_create_nonce($this -> sections -> settings . '_reset'), $Html -> retainquery('reset=1', $this -> url)), $msg_type, $message);
                         break;
                     default					:
                         //make sure that data has been posted

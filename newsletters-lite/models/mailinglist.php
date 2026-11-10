@@ -254,21 +254,15 @@ if (!class_exists('wpmlMailinglist')) {
 			
 			$privatecond = ($privatelists == true) ? "WHERE 1 = 1" : "WHERE `privatelist` = 'N'";
 			
-			if (!empty($ids) && is_array($ids)) {
-				$p = 1;
-				$privatecond .= " AND (";
-			
-				foreach ($ids as $id) {
-					$privatecond .= "id = '" . $id . "'";
-                    if ($p < count($ids)) {
-                        $privatecond .= " OR ";
-                    }
-					$p++;
+			// No restriction is intentional only when no list IDs were supplied.
+			if ($ids !== null && $ids !== false && $ids !== '' && $ids !== array()) {
+				$ids = $this -> normalize_mailinglist_ids($ids);
+				if ($ids === false || empty($ids)) {
+					return false;
 				}
-				
-				$privatecond .= ")";
+				$placeholders = implode(', ', array_fill(0, count($ids), '%d'));
+				$privatecond .= $wpdb -> prepare(" AND id IN (" . $placeholders . ")", $ids);
 			}
-			
 	        $query = "SELECT `id`, `title`, `paid`, `price`, `interval` FROM `" . $wpdb -> prefix . $this -> table_name . "` " . $privatecond . " ORDER BY `title` ASC";
 	        
 	        $query_hash = md5($query);

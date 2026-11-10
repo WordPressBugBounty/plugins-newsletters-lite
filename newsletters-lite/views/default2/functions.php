@@ -143,18 +143,11 @@ if (!class_exists('newslettersBootstrap')) {
 			
 			ob_start();
 			
-			$field_value = false;
-			if (!empty($Subscriber -> data[$field -> slug])) {
-				$field_value = maybe_unserialize($Subscriber -> data[$field -> slug]);
-			}
-			
+			$field_value = isset($Subscriber -> data[$field -> slug]) ? $Subscriber -> data[$field -> slug] : false;
+			$date_timestamp = $this -> date_field_timestamp($field_value);
 			$currentDate = "";
-			if (!empty($field_value) && $field_value != "0000-00-00") {
-				if (is_array($field_value)) {
-					$currentDate = date_i18n(get_option('date_format'), strtotime($field_value['d'] . '/' . $field_value['m'] . '/' . $field_value['y']));
-				} else {
-					$currentDate = date_i18n(get_option('date_format'), strtotime($field_value));
-				}
+			if ($date_timestamp !== false) {
+				$currentDate = date_i18n(get_option('date_format'), $date_timestamp);
 			}
 			
 			if (!empty($currentDate)) {

@@ -121,7 +121,7 @@ class wpmlAuthnewsHelper extends wpMailPlugin {
 					$_COOKIE[$this -> emailcookiename] = $email;
 					break;
 				case 2					:
-					$_SESSION[$this -> emailcookiename] = $email;
+					if (!$this -> store_auth_session($this -> emailcookiename, $email)) { return false; }
 					break;
 				case 3					:
 				default 				:
@@ -137,7 +137,7 @@ class wpmlAuthnewsHelper extends wpMailPlugin {
 					}
 
 					$_COOKIE[$this -> emailcookiename] = $email;
-					$_SESSION[$this -> emailcookiename] = $email;
+					if (!$this -> store_auth_session($this -> emailcookiename, $email)) { return false; }
 					break;
 			}
 
@@ -147,6 +147,18 @@ class wpmlAuthnewsHelper extends wpMailPlugin {
 		return false;
 	}
 
+	// init reads and closes sessions; reopen only while persisting authentication.
+	function store_auth_session($key, $value) {
+		$opened = session_status() !== PHP_SESSION_ACTIVE;
+		if ($opened && (headers_sent() || !session_start())) {
+			return false;
+		}
+		$_SESSION[$key] = $value;
+		if ($opened) {
+			session_write_close();
+		}
+		return true;
+	}
 	function set_cookie($value = null, $days = "+30 days") {
 		if (is_feed()) {
 			return false;
@@ -170,7 +182,7 @@ class wpmlAuthnewsHelper extends wpMailPlugin {
 					$_COOKIE[$this -> cookiename] = $value;
 					break;
 				case 2						:
-					$_SESSION[$this -> cookiename] = $value;
+					if (!$this -> store_auth_session($this -> cookiename, $value)) { return false; }
 					break;
 				case 3						:
 				default 					:
@@ -181,12 +193,12 @@ class wpmlAuthnewsHelper extends wpMailPlugin {
 					if (!headers_sent()) {
 						setcookie($this -> cookiename, $value, strtotime($days), '/');
 					} else {
-						$_SESSION[$this -> cookiename] = $value;
+						if (!$this -> store_auth_session($this -> cookiename, $value)) { return false; }
 						return false;
 					}
 
 					$_COOKIE[$this -> cookiename] = $value;
-					$_SESSION[$this -> cookiename] = $value;
+					if (!$this -> store_auth_session($this -> cookiename, $value)) { return false; }
 					break;
 			}
 		}

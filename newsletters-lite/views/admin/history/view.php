@@ -328,7 +328,7 @@ $todate = (empty($_GET['to'])) ? $Html -> gen_date("Y-m-d") :  esc_html(sanitize
 	<?php if (!empty($history -> text) && $multimime == "Y") : ?>  
 		<h4><?php esc_html_e('TEXT Version', 'wp-mailinglist'); ?></h4>  
 	    <div class="scroll-list">
-	    	<?php echo nl2br($history -> text); ?>
+	    	<?php echo nl2br(esc_html($history -> text)); ?>
 	    </div>
 	    
 	    <h4><?php esc_html_e('HTML Version', 'wp-mailinglist'); ?></h4>

@@ -165,7 +165,7 @@ jQuery(document).ready(function($) {
                         $form.find('.newsletters_fielderror').removeClass('newsletters_fielderror');
 
                         $.ajax({
-                            url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo $widget; ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo $number; ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
+                            url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo esc_js($widget); ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo esc_js($number); ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
                             data: $form.serialize(),
                             type: "POST",
                             cache: false,
@@ -193,7 +193,7 @@ jQuery(document).ready(function($) {
             $(this).find('.newsletters_fielderror').removeClass('newsletters_fielderror');
 
             $.ajax({
-                url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo $widget; ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo $number; ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
+                url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo esc_js($widget); ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo esc_js($number); ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
                 data: $(this).serialize(),
                 type: "POST",
                 cache: false,

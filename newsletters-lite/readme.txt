@@ -3,8 +3,8 @@ Contributors: contrid
 Donate link: https://tribulant.com
 Tags: newsletters, email, bulk email, mailing list, subscribers, newsletter, opt-in, subscribe, marketing, auto newsletter, automatic newsletter, autoresponder, campaign, email, email alerts, email subscription, emailing, follow up, newsletter signup, newsletter widget, newsletters, post notification, subscription, bounce, latest posts, insert posts into newsletter
 Requires at least: 3.8
-Tested up to: 7.1.4
-Stable tag: 4.18.3
+Tested up to: 7.2
+Stable tag: 4.18.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html 
 
@@ -236,6 +236,18 @@ If you downloaded it from the WordPress.org website:
 == Changelog ==
 
 See all <a href="https://tribulant.com/docs/wordpress-mailing-list-plugin/31/#doc6">releases and full changelogs</a> in our docs.
+
+= 4.18.4 =
+* FIX: Fixed subscriber login links and prevented subscribers from being unexpectedly logged out when saving their profiles or subscribing again. Also fixed issues with staying logged in and logging out.
+* SECURITY: Fixed unauthenticated reflected cross-site scripting in the subscription form by validating widget identifiers and escaping opt-in field attributes. Reported by AndrewN via Patchstack.
+* SECURITY: Prevented opt-in requests from supplying subscriber authentication tokens. Reported by Lennart Zibell via Patchstack.
+* SECURITY: Fixed unauthenticated PHP object injection through subscriber profile field updates by rejecting serialized request values and restricting option processing to choice fields. Reported by Phạm Khắc Sang (Patchstack).
+* SECURITY: Fixed unauthenticated SQL injection through the fieldsconditions parameter in public subscription requests (CVE-2026-136940). Reported by Computeronfire via Wordfence.
+* SECURITY: Fixed unauthenticated stored cross-site scripting through subscriber merge fields in online newsletters (CVE-2026-128103). Subscriber values are escaped during personalization, and online views verify the subscriber key. Reported by Philipp Doblhofer (codeaware GmbH) via Wordfence.
+* SECURITY: Fixed unauthenticated stored cross-site scripting through subscriber email changes and the Manage Subscriptions link in online newsletters. Reported by AndrewN (Patchstack).
+* SECURITY: Fixed unauthenticated SQL injection through public subscription requests and prepared the bounce lookup query. Reported by KAIS0ps (Patchstack).
+* SECURITY: Fixed unauthenticated PHP object injection through stored subscriber custom fields when joining a list. Reported by AndrewN (Patchstack).
+* SECURITY: Fixed stored cross-site scripting in History previews by escaping subscriber custom field values and plain-text content. Reported by kangalee via Patchstack.
 
 = 4.18.3 =
 * SECURITY: Hardened AJAX field refresh against private mailing list disclosure and SQL injection through list_id values by validating IDs and preparing custom field list queries. Reported by Siyang Wu (Patchstack).

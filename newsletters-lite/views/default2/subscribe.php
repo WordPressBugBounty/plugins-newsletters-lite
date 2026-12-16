@@ -673,7 +673,7 @@ if(!isset($errors)) {$errors = array();}
                                 <?php endif; ?>
                             <?php elseif ( $captcha_type == 'turnstile' ) : ?>
                                 <div
-                                    id="newsletters-<?php echo $widget_id; ?>-turnstile-challenge"
+                                    id="newsletters-<?php echo esc_attr($widget_id); ?>-turnstile-challenge"
                                     class="newsletters-turnstile-challenge"
                                     data-sitekey="<?php echo esc_attr( $this->get_option( 'turnstile_sitekey' ) ); ?>"
                                     data-theme="light"
@@ -683,7 +683,7 @@ if(!isset($errors)) {$errors = array();}
 
                                 <input type="hidden"
                                     name="cf-turnstile-response"
-                                    id="newsletters-<?php echo $widget_id; ?>-turnstile-response"
+                                    id="newsletters-<?php echo esc_attr($widget_id); ?>-turnstile-response"
                                     value=""/>
 
                             <?php endif; ?>

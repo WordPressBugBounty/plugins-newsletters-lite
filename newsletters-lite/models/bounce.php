@@ -125,7 +125,11 @@ if (!class_exists('wpmlBounce')) {
 				}
 				
 				if (empty($this -> errors)) {
-					$bouncequery = "SELECT * FROM `" . $wpdb -> prefix . $this -> table . "` WHERE `email` = '" . $email . "' AND `history_id` = '" . $history_id . "'";
+					$bouncequery = $wpdb -> prepare(
+						"SELECT * FROM `" . $wpdb -> prefix . $this -> table . "` WHERE `email` = %s AND `history_id` = %d",
+						$email,
+						(int) $history_id
+					);
 					
 					if ($bounce = $wpdb -> get_row($bouncequery)) {
 						$query = "UPDATE `" . $wpdb -> prefix . $this -> table . "` "

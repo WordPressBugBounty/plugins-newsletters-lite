@@ -111,7 +111,7 @@
             <?php endif; ?>
         <?php elseif ( $captcha_type == 'turnstile' ) : ?>
             <div
-                id="newsletters-<?php echo $widget_id; ?>-turnstile-challenge"
+                id="newsletters-<?php echo esc_attr($widget_id); ?>-turnstile-challenge"
                 class="newsletters-turnstile-challenge"
                 data-sitekey="<?php echo esc_attr( $this->get_option( 'turnstile_sitekey' ) ); ?>"
                 data-theme="light"
@@ -121,7 +121,7 @@
 
             <input type="hidden"
                 name="cf-turnstile-response"
-                id="newsletters-<?php echo $widget_id; ?>-turnstile-response"
+                id="newsletters-<?php echo esc_attr($widget_id); ?>-turnstile-response"
                 value=""/>
 
         <?php endif; ?>
@@ -195,7 +195,7 @@ jQuery(document).ready(function($) {
 
                         if ($.isFunction($.fn.ajaxForm)) {
                             $this.ajaxSubmit({
-                                url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo $widget; ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo $number; ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
+                                url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo esc_js($widget); ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo esc_js($number); ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
                                 type: "POST",
                                 cache: false,
                                 beforeSend: function() {
@@ -244,7 +244,7 @@ jQuery(document).ready(function($) {
 
             if ($.isFunction($.fn.ajaxForm)) {
                 $form.ajaxForm({
-                    url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo $widget; ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo $number; ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
+                    url: newsletters_ajaxurl + 'action=wpmlsubscribe&widget=<?php echo esc_js($widget); ?>&widget_id=<?php echo esc_js($widget_id); ?>&number=<?php echo esc_js($number); ?>&security=<?php echo wp_create_nonce('subscribe'); ?>',
                     data: $form.serialize(),
                     type: "POST",
                     cache: false,

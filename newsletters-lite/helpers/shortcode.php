@@ -1284,12 +1284,16 @@ if (!class_exists('wpmlShortcodeHelper')) {
 
 			if (!empty($current_subscriber)) {
 				$subscriberauth = $this -> gen_auth($current_subscriber -> id);
-				$url = $Html -> retainquery('method=loginauth&email=' . $current_subscriber -> email . '&subscriberauth=' . $subscriberauth, $this -> get_managementpost(true));
+				$url = $Html -> retainquery(array(
+					'method' => 'loginauth',
+					'email' => rawurlencode($current_subscriber -> email),
+					'subscriberauth' => rawurlencode($subscriberauth),
+				), $this -> get_managementpost(true));
 				$text = (!empty($content)) ? $content : $this -> get_option('authenticatelinktext');
                 if (empty($text)) {
                     $text = __('Authenticate now', 'wp-mailinglist');
                 }
-                $link = '<a href="' . $url . '" class="' . esc_attr(wp_unslash($class)) . '" style="' . esc_attr(wp_unslash($style)) . '">' . esc_attr(wp_unslash(__($text))) . '</a>';
+                $link = '<a href="' . esc_url($url) . '" class="' . esc_attr(wp_unslash($class)) . '" style="' . esc_attr(wp_unslash($style)) . '">' . esc_attr(wp_unslash(__($text))) . '</a>';
 
 				$output = $link;
 			}
@@ -1388,8 +1392,8 @@ if (!class_exists('wpmlShortcodeHelper')) {
 				$action = $Html -> retainquery($this -> pre . 'method=optin', $action) . '#' . $widget_id;
 
 				$output = "";
-				$output .= '<div id="' . $widget_id . '" class="newsletters ' . $this -> pre . ' widget_newsletters">';
-				$output .= '<div id="' . $widget_id . '-wrapper">';
+				$output .= '<div id="' . esc_attr($widget_id) . '" class="newsletters ' . $this -> pre . ' widget_newsletters">';
+				$output .= '<div id="' . esc_attr($widget_id) . '-wrapper">';
 
 				if (!empty($_GET['success'])) {
 					$output .= '<div class="newsletters-acknowledgement">' . wp_kses_post(wpautop($instance['acknowledgement'])) . '</div>';

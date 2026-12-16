@@ -3,7 +3,7 @@
 /*
 Plugin Name: Newsletters
 Plugin URI: https://tribulant.com/plugins/view/1/
-Version: 4.18.3
+Version: 4.18.4
 Description: This newsletter software by Tribulant allows users to subscribe to multiple mailing lists on your WordPress website. Send newsletters manually or from posts, manage newsletter templates, view a complete history with tracking, import/export subscribers, accept paid subscriptions and much more. Remove limits by buying PRO. Once purchased, to avoid future issues, remove this version and install and use the paid version in its stead. No data will be lost.
 Author: Tribulant
 Author URI: https://tribulant.com
@@ -792,7 +792,12 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
             function end_session() {
                 $managementauthtype = $this -> get_option('managementauthtype');
                 if (!empty($managementauthtype) && ($managementauthtype == 2 || $managementauthtype == 3)) {
-                    if (session_status() === PHP_SESSION_ACTIVE) {
+                    // init may have read and closed this session already.
+                if (session_status() === PHP_SESSION_NONE && session_id() !== '') {
+                    session_start(array('use_cookies' => false, 'cache_limiter' => ''));
+                }
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    $_SESSION = array();
                         session_destroy();
                     }
                 }
@@ -961,7 +966,13 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                             if (!empty($id)) {
                                 if ($email = $this -> History() -> find(array('id' => $id))) {
                                     $Db -> model = $Subscriber -> model;
-                                    $subscriber = $Subscriber -> get(sanitize_text_field(isset($_GET['subscriber_id']) ? $_GET['subscriber_id'] : 0), false);
+                                    $subscriber_id = isset($_GET['subscriber_id']) && is_scalar($_GET['subscriber_id']) ? absint($_GET['subscriber_id']) : 0;
+                                    $subscriber = $subscriber_id ? $Subscriber -> get($subscriber_id, false) : false;
+                                    $authkey = isset($_GET['authkey']) && is_string($_GET['authkey']) ? sanitize_text_field(wp_unslash($_GET['authkey'])) : '';
+
+                                    if (!empty($subscriber) && (empty($subscriber -> authkey) || empty($authkey) || !hash_equals((string) $subscriber -> authkey, $authkey))) {
+                                        $subscriber = false;
+                                    }
 
                                     $clicktrack = $this -> get_option('clicktrack');
                                     if (!empty($clicktrack) && $clicktrack == "Y") {
@@ -969,7 +980,7 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                                             'referer'			=>	"online",
                                             'history_id'		=>	esc_html($email -> id),
                                             'user_id'			=>	sanitize_text_field(isset($_GET['user_id']) ? $_GET['user_id'] : 0 ),
-                                            'subscriber_id'		=>	sanitize_text_field(isset($_GET['subscriber_id']) ? $_GET['subscriber_id'] : 0),
+                                            'subscriber_id'		=>	(!empty($subscriber) ? $subscriber_id : 0),
                                             'device'			=>	$this -> get_device()
                                         );
 
@@ -977,12 +988,6 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                                     }
                                 if(isset($subscriber) && !empty($subscriber)) {
                                     $subscriber->mailinglist_id = sanitize_text_field(isset($_GET['mailinglist_id']) ? $_GET['mailinglist_id'] : 0);
-                                }
-                                $authkey = isset($_GET['authkey']) ? trim(sanitize_text_field(wp_unslash($_GET['authkey']))) : '';
-
-                                // Check if the subscriber's authkey and the authkey matches
-                                if (isset($subscriber) && !empty($subscriber) && (empty($subscriber -> authkey) || empty($authkey) || !hash_equals((string) $subscriber -> authkey, (string) $authkey))) {
-                                    $subscriber = false;
                                 }
 
                                     $message = $email -> message;
@@ -2501,7 +2506,14 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                             if (!empty($id)) {
                                 if ($email = $this -> History() -> find(array('id' => $id))) {
                                     $Db -> model = $Subscriber -> model;
-                                    $subscriber = $Subscriber -> get(sanitize_text_field(wp_unslash($_GET['subscriber_id'])), false);
+                                    $subscriber_id = isset($_GET['subscriber_id']) && is_scalar($_GET['subscriber_id']) ? absint($_GET['subscriber_id']) : 0;
+                                    $subscriber = $subscriber_id ? $Subscriber -> get($subscriber_id, false) : false;
+                                    $authkey = isset($_GET['authkey']) && is_string($_GET['authkey']) ? sanitize_text_field(wp_unslash($_GET['authkey'])) : '';
+
+                                    // Keep archive views public, but require the subscriber key for personalization.
+                                    if (!empty($subscriber) && (empty($subscriber -> authkey) || empty($authkey) || !hash_equals((string) $subscriber -> authkey, $authkey))) {
+                                        $subscriber = false;
+                                    }
 
                                     $clicktrack = $this -> get_option('clicktrack');
                                     if (!empty($clicktrack) && $clicktrack == "Y") {
@@ -2510,7 +2522,7 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                                             'referer'			=>	"online",
                                             'history_id'		=>	esc_html($email -> id),
                                             'user_id'			=>	esc_html($_GET['user_id']),
-                                            'subscriber_id'		=>	esc_html($_GET['subscriber_id']),
+                                            'subscriber_id'		=>	(!empty($subscriber) ? $subscriber_id : 0),
                                             'device'			=>	$this -> get_device()
                                         );
 
@@ -4937,8 +4949,8 @@ require_once(NEWSLETTERS_DIR . DS . 'wp-mailinglist-plugin.php');
                     $errors = $Subscriber -> errors;
 
                     $output = "";
-                    $output .= '<div id="' . $widget_id . '" class="newsletters ' . $this -> pre . ' widget_newsletters">';
-                    $output .= '<div id="' . $widget_id . '-wrapper">';
+                    $output .= '<div id="' . esc_attr($widget_id) . '" class="newsletters ' . $this -> pre . ' widget_newsletters">';
+                    $output .= '<div id="' . esc_attr($widget_id) . '-wrapper">';
                     $output .= $this -> render('widget', array('action' => $action, 'errors' => $errors, 'instance' => $instance, 'widget_id' => $widget_id, 'number' => $number), false, 'default');
                     $output .= '</div>';
                     $output .= '</div>';

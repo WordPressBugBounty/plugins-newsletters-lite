@@ -8,7 +8,7 @@ if (!class_exists('wpMailPlugin')) {
 		var $name = 'Newsletters';
 		var $plugin_base;
 		var $pre = 'wpml';
-		var $version = '4.18.3';
+		var $version = '4.18.4';
 		var $dbversion = '1.2.3';
 		var $debugging = false;			//set to "true" to turn on debugging  
 		var $debug_level = 2; 			//set to 1 for only database errors and var dump; 2 for PHP errors as well
@@ -2664,7 +2664,7 @@ function qp_scheduling() {
 
 			// No current_user_can required, open on the front-end
 
-			$widget_id = sanitize_text_field(wp_unslash($_GET['widget_id']));
+			$widget_id = sanitize_key(wp_unslash($_GET['widget_id']));
 			$number = sanitize_text_field(wp_unslash($_GET['number']));
 			$instance = $this -> widget_instance($number);
 
@@ -3317,7 +3317,7 @@ function qp_scheduling() {
 			// Subscription form rendering is available to all roles and front-end visitors.
 			
 			global $wpdb, $FieldsList, $Subscriber;
-			$widget_id = sanitize_text_field(wp_unslash($_GET['widget_id']));
+			$widget_id = sanitize_key(wp_unslash($_GET['widget_id']));
 			if (isset($_POST['instance']) && !is_array($_POST['instance'])) {
 				wp_die(__('Invalid form instance.', 'wp-mailinglist'), '', array('response' => 400));
 			}
@@ -4830,7 +4830,7 @@ function qp_scheduling() {
 					}
 				}
 				
-				$output = nl2br($altbody);
+                $output = nl2br(esc_html($altbody));
 			}
 
 			if ($returnoutput) {
@@ -4952,6 +4952,15 @@ function qp_scheduling() {
 		}
 
 		function management_loginauth_redirect() {
+            // Clear management authentication before page output prevents cookie headers.
+            if (!is_admin() && isset($_GET['method']) && $_GET['method'] === 'logout'
+                && (int) get_queried_object_id() === (int) $this -> get_managementpost()) {
+                global $Authnews;
+                $Authnews -> delete_cookie($Authnews -> cookiename, $Authnews -> read_cookie());
+                $Authnews -> delete_cookie($Authnews -> emailcookiename, $Authnews -> read_emailcookie());
+                $this -> end_session();
+                return;
+            }
 			if (is_admin() || empty($_GET['method']) || $_GET['method'] !== 'loginauth') {
 				return;
 			}
@@ -5023,7 +5032,8 @@ function qp_scheduling() {
 			global $wpdb, $Db, $Field, $Subscriber, $FieldsList;
 
 			$errors = array();
-			$oldpost = map_deep(wp_unslash($_POST), 'sanitize_text_field');
+			$submitted_email = isset($_POST['email']) && is_string($_POST['email']) ? wp_unslash($_POST['email']) : '';
+			$oldpost = map_deep(wp_unslash($_POST), array($this, 'sanitize_field_request_value'));
 			$subscriber = false;
 			$fields = array();
 			$success = false;
@@ -5043,7 +5053,8 @@ function qp_scheduling() {
 						}
 					}
 
-					$fields = $FieldsList -> fields_by_list($lists, 'order', "ASC", (($this -> get_option('managementallowemailchange') == "Y") ? true : false));
+					$allow_email_change = $this -> get_option('managementallowemailchange') == 'Y';
+					$fields = $FieldsList -> fields_by_list($lists, 'order', "ASC", $allow_email_change);
 
 					$_POST = $oldpost;
 					unset($_POST['action']);
@@ -5053,17 +5064,26 @@ function qp_scheduling() {
 					if (!empty($_POST)) {
 						$emailfield = $Field -> email_field();
 
-						if (!empty($_POST['email'])) {
-							if (!$Subscriber -> email_validate(sanitize_email(wp_unslash($_POST['email'])))) { $errors['email'] = esc_html($emailfield -> errormessage); }
-							elseif ($_POST['email'] != $subscriber -> email && $Subscriber -> email_exists(sanitize_email(wp_unslash($_POST['email'])))) { $errors[] = __('Email address is already in use, try another.', 'wp-mailinglist'); }
-						} else {
+						$raw_email = $allow_email_change ? $submitted_email : $subscriber -> email;
+						$email = strtolower(sanitize_email($raw_email));
+						$email_changed = strcasecmp($email, $subscriber -> email) !== 0;
+						if (strcasecmp($email, $raw_email) !== 0 || !$Subscriber -> email_validate($email)) {
 							$errors['email'] = esc_html($emailfield -> errormessage);
+						} elseif ($email_changed && $Subscriber -> email_exists($email)) {
+							$errors[] = __('Email address is already in use, try another.', 'wp-mailinglist');
+						}
+
+						if (!isset($errors['email'])) {
+							$_POST['email'] = $email;
+						} else {
+							unset($_POST['email']);
 						}
 
 						$_POST['list_id'] = $lists;
 
 						$_POST = $data = $Field -> validate_optin($_POST, 'management');
 						$data['id'] = (int) $subscriber -> id;
+						$data['email'] = $email;
 						if (!empty($Field -> errors)) {
                             $errors = array_merge((array) $errors, (array) $Field -> errors);
 						}
@@ -5084,16 +5104,13 @@ function qp_scheduling() {
 						}
 
 						if (empty($errors)) {
-							if (!empty($_POST['email']) && $_POST['email'] != $subscriber -> email) {
-								$Db -> model = $Subscriber -> model;
-								$Db -> save_field('email', sanitize_text_field(wp_unslash($_POST['email'])), array('id' => $subscriber -> id));
-								
-								do_action('newsletters_subscriber_management_email_change', $subscriber);
-							}
-
 							$data['justsubscribe'] = true;
 
 							if ($Subscriber -> save($data, true, false, false, true)) {
+								if ($email_changed) {
+									do_action('newsletters_subscriber_management_email_change', $subscriber);
+								}
+
 								$success = true;
 								$successmessage = __('Profile has been saved.', 'wp-mailinglist');
 
@@ -8625,6 +8642,7 @@ function qp_scheduling() {
 		}
 
 		function render_field($field_id = null, $fieldset = true, $optinid = null, $showcaption = true, $watermark = true, $instance = null, $offsite = false, $errors = array(), $form_id = null, $form_field = null, $privatelists = true) {
+			$optinid = sanitize_key(wp_unslash((string) $optinid));
 			global $Html, $Field, $wpmltabindex, $Mailinglist, $Subscriber,
 			${'newsletters_fields_count_' . $optinid}, $newsletters_is_management;
 
@@ -8686,7 +8704,7 @@ function qp_scheduling() {
 
 								$label_text = $this->language_useordefault(  $label_text  ) ;
 							}
-							echo '<label for="' . ((!empty($list) && $list == "checkboxes") ? '' : ( '' . $this -> pre . '-' . $optinid . $field -> slug . '' )) . '" class="control-label' . ((!empty($list) && $list == "checkboxes") ? ' form-inline' : '') . ' ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">'  . ( $label_text ) . ((empty($form_field -> required)) ? ' <small class="small text-muted">' . __('(optional)', 'wp-mailinglist') . '</small>' : '') . '</label> ';
+							echo '<label for="' . ((!empty($list) && $list == "checkboxes") ? '' : esc_attr($this -> pre . '-' . $optinid . $field -> slug)) . '" class="control-label' . ((!empty($list) && $list == "checkboxes") ? ' form-inline' : '') . ' ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">'  . ( $label_text ) . ((empty($form_field -> required)) ? ' <small class="small text-muted">' . __('(optional)', 'wp-mailinglist') . '</small>' : '') . '</label> ';
 							if (!empty($offsite)) {
 								echo '<br/>';
 							}
@@ -8714,7 +8732,7 @@ function qp_scheduling() {
 
 							//Seperate the Select All from the label. Put it below the List Label
 							if( !empty($list) && $list == "checkboxes" && $show_select_all) {
-								echo '<label for="' . ((!empty($list) && $list == "checkboxes") ? 'listsselectall' : ( '' . $this -> pre . '-' . $optinid . $field -> slug . '' )) . '" class="control-label' . ((!empty($list) && $list == "checkboxes") ? ' form-inline' : '') . ' ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">' . ((!empty($list) && $list == "checkboxes") ? $listsselectall . ' ' : '') . '&nbsp;' . __('Select All', 'wp-mailinglist')   . '</label> ';
+								echo '<label for="' . ((!empty($list) && $list == "checkboxes") ? 'listsselectall' : esc_attr($this -> pre . '-' . $optinid . $field -> slug)) . '" class="control-label' . ((!empty($list) && $list == "checkboxes") ? ' form-inline' : '') . ' ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">' . ((!empty($list) && $list == "checkboxes") ? $listsselectall . ' ' : '') . '&nbsp;' . __('Select All', 'wp-mailinglist')   . '</label> ';
 							}
 						
 						}
@@ -8753,7 +8771,7 @@ function qp_scheduling() {
 						$placeholder =  ' placeholder="' . $watermark . '"';
 				
 						if (!empty($fieldset) && $fieldset == true) {
-							echo '<div id="newsletters-' . $optinid . $field -> slug . '-holder" class="form-group ' . $col . ' newsletters-fieldholder' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' has-error' : '') . ' ' . ((empty($visible) && (!is_admin() || defined('DOING_AJAX'))) ? 'newsletters-fieldholder-hidden hidden' : 'newsletters-fieldholder-visible') . ' ' . $field -> slug . '">';
+							echo '<div id="' . esc_attr('newsletters-' . $optinid . $field -> slug . '-holder') . '" class="form-group ' . $col . ' newsletters-fieldholder' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' has-error' : '') . ' ' . ((empty($visible) && (!is_admin() || defined('DOING_AJAX'))) ? 'newsletters-fieldholder-hidden hidden' : 'newsletters-fieldholder-visible') . ' ' . $field -> slug . '">';
 						}
 						
 						if (!empty($offsite) && $offsite == true) {
@@ -8764,7 +8782,7 @@ function qp_scheduling() {
 							if ($field -> type == "file") {
 								?><label for="file_upload_<?php echo esc_html( $field -> id); ?><?php echo esc_html( $optinid); ?>" class="control-label <?php echo esc_html( $this -> pre . 'customfield'); ?> <?php echo esc_html($this -> pre); ?>customfield<?php echo esc_html( $field_id); ?>"><?php
 							} else {
-								echo '<label for="' . $this -> pre . '-' . $optinid . $field -> slug . '" class="control-label ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">';
+								echo '<label for="' . esc_attr($this -> pre . '-' . $optinid . $field -> slug) . '" class="control-label ' . $this -> pre . 'customfield ' . $this -> pre . 'customfield' . $field_id . '">';
 							}
 
 							$title = $field->title;
@@ -8854,7 +8872,7 @@ function qp_scheduling() {
 						case 'text'				:
 							$placeholder = isset($placeholder) ? $placeholder : '';
 							$tabindex = $field -> slug === 'email' ? '' : $Html -> tabindex($optinid); 
-							echo '<input' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'text' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" id="' . $this -> pre . '-' . $optinid . '' . $field -> slug . '" ' . $tabindex  . ' type="text" name="' . $fieldname . '" value="' . esc_attr(wp_unslash($fieldvalue)) . '" />';
+							echo '<input' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'text' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" id="' . esc_attr($this -> pre . '-' . $optinid . $field -> slug) . '" ' . $tabindex  . ' type="text" name="' . $fieldname . '" value="' . esc_attr(wp_unslash($fieldvalue)) . '" />';
 							break;
 						case 'special'			:
 							switch ($field -> slug) {
@@ -8880,7 +8898,7 @@ function qp_scheduling() {
 													}
 
 													if (!empty($lists)) {
-														echo '<select ' . $Html -> tabindex($optinid) . ' class="' . ((!empty($Subscriber -> errors['list_id'])) ? ' newsletters_fielderror ' : '') . $this -> pre . ' autowidth ' . $this -> pre . 'select newsletters-list-select" id="' . $optinid . $field -> slug . '-list-select" name="list_id[]">';
+														echo '<select ' . $Html -> tabindex($optinid) . ' class="' . ((!empty($Subscriber -> errors['list_id'])) ? ' newsletters_fielderror ' : '') . $this -> pre . ' autowidth ' . $this -> pre . 'select newsletters-list-select" id="' . esc_attr($optinid . $field -> slug . '-list-select') . '" name="list_id[]">';
 														echo '<option value="">' . __('- Select -', 'wp-mailinglist') . '</option>';
 
 														foreach ($lists as $list_id => $list_title) {
@@ -8911,7 +8929,7 @@ function qp_scheduling() {
 		
 															echo '<div class="checkbox">';
 															echo '<label class="wpmlcheckboxlabel ' . $this -> pre . '">';
-															echo '<input' . ((!empty($Subscriber -> data['list_id']) && in_array($list_id, $Subscriber -> data['list_id'])) ? ' checked="checked"' : '') . ' type="checkbox" name="list_id[]" value="' . $list_id . '" class="newsletters-list-checkbox" id="' . $optinid . $field -> slug . '-list-checkbox" /> ';
+															echo '<input' . ((!empty($Subscriber -> data['list_id']) && in_array($list_id, $Subscriber -> data['list_id'])) ? ' checked="checked"' : '') . ' type="checkbox" name="list_id[]" value="' . $list_id . '" class="newsletters-list-checkbox" id="' . esc_attr($optinid . $field -> slug . '-list-checkbox') . '" /> ';
 															echo esc_html($list_title) . '</label>';
 															echo '</div>';
 														}
@@ -8957,14 +8975,14 @@ function qp_scheduling() {
 		
 														echo '<div class="checkbox">';
 														echo '<label class="wpmlcheckboxlabel ' . $this -> pre . '">';
-														echo '<input' . ((!empty($Subscriber -> data['list_id']) && in_array($list_id, $Subscriber -> data['list_id'])) ? ' checked="checked"' : '') . ' type="checkbox" name="list_id[]" value="' . $list_id . '" class="newsletters-list-checkbox" id="' . $optinid . $field -> slug . '-list-checkbox" /> ';
+														echo '<input' . ((!empty($Subscriber -> data['list_id']) && in_array($list_id, $Subscriber -> data['list_id'])) ? ' checked="checked"' : '') . ' type="checkbox" name="list_id[]" value="' . $list_id . '" class="newsletters-list-checkbox" id="' . esc_attr($optinid . $field -> slug . '-list-checkbox') . '" /> ';
 														echo esc_html($list_title) . '</label>';
 														echo '</div>';
 													}
 												} elseif ($list == "all") {
 													echo '<input type="hidden" name="list_id[]" value="all" />';
 												} else {
-													echo '<select ' . $Html -> tabindex($optinid) . ' class="' . ((!empty($Subscriber -> errors['list_id'])) ? ' newsletters_fielderror ' : '') . $this -> pre . ' autowidth ' . $this -> pre . 'select newsletters-list-select" id="' . $optinid . $field -> slug . '-list-select" name="list_id[]">';
+													echo '<select ' . $Html -> tabindex($optinid) . ' class="' . ((!empty($Subscriber -> errors['list_id'])) ? ' newsletters_fielderror ' : '') . $this -> pre . ' autowidth ' . $this -> pre . 'select newsletters-list-select" id="' . esc_attr($optinid . $field -> slug . '-list-select') . '" name="list_id[]">';
 													echo '<option value="">' . __('- Select -', 'wp-mailinglist') . '</option>';
 
 													foreach ($lists as $list_id => $list_title) {
@@ -8989,10 +9007,10 @@ function qp_scheduling() {
 							}
 							break;
 						case 'textarea'			:
-							echo '<textarea' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'textarea' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" id="' . $this -> pre . '-' . $optinid . '' . $field -> slug . '" ' . $Html -> tabindex($optinid) . ' rows="4" name="' . $fieldname . '">' . strip_tags($fieldvalue) . '</textarea>';
+							echo '<textarea' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'textarea' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" id="' . esc_attr($this -> pre . '-' . $optinid . $field -> slug) . '" ' . $Html -> tabindex($optinid) . ' rows="4" name="' . $fieldname . '">' . strip_tags($fieldvalue) . '</textarea>';
 							break;
 						case 'select'			:						
-							echo '<select' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'select' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" style="width:auto;" id="' . $this -> pre . '-' . $optinid . '' . $field -> slug . '" ' . $Html -> tabindex($optinid) . ' name="' . $fieldname . '">';
+							echo '<select' . $placeholder . ' class="form-control ' . $this -> pre . ' ' . $this -> pre . 'select' . ((!empty($Subscriber -> errors[$field -> slug])) ? ' newsletters_fielderror' : '') . '" style="width:auto;" id="' . esc_attr($this -> pre . '-' . $optinid . $field -> slug) . '" ' . $Html -> tabindex($optinid) . ' name="' . $fieldname . '">';
 							echo '<option value="">' . __('- Select -', 'wp-mailinglist') . '</option>';
 
 							if (!empty($field -> newfieldoptions)) {
@@ -9270,18 +9288,18 @@ function qp_scheduling() {
 								<th><?php echo esc_attr($field -> title); ?></th>
 								<td>
 									<?php if ($field -> type == "radio" || $field -> type == "select") : ?>
-										<?php echo esc_html($fieldoptions[$subscriber -> {$field -> slug}]); ?>
+										<?php echo $this -> escape_merge_field($fieldoptions[$subscriber -> {$field -> slug}]); ?>
 									<?php elseif ($field -> type == "checkbox") : ?>
-										<?php $supoptions = maybe_unserialize($subscriber -> {$field -> slug}); ?>
+										<?php $supoptions = wpmlSubscriber::decode_subscriber_field_options($subscriber -> {$field -> slug}); ?>
 										<?php if (!empty($supoptions) && is_array($supoptions)) : ?>
 											<?php foreach ($supoptions as $supopt) : ?>
-												&raquo;&nbsp;<?php echo esc_html($fieldoptions[$supopt]); ?><br/>
+												&raquo;&nbsp;<?php echo $this -> escape_merge_field($fieldoptions[$supopt]); ?><br/>
 											<?php endforeach; ?>
 										<?php else : ?>
 											<?php esc_html_e('none', 'wp-mailinglist'); ?>
 										<?php endif; ?>
 									<?php elseif ($field -> type == "file") : ?>
-										<?php echo wp_kses_post( $Html -> file_custom_field($subscriber -> {$field -> slug})); ?>
+										<?php echo wp_kses_post( $Html -> file_custom_field(esc_url_raw(wp_unslash($subscriber -> {$field -> slug})))); ?>
 									<?php elseif ($field -> type == "pre_country") : ?>
 										<?php echo esc_html( $this -> Country() -> field('value', array('id' => $subscriber -> {$field -> slug}))); ?>
 									<?php elseif ($field -> type == "pre_date") : ?>
@@ -9294,7 +9312,7 @@ function qp_scheduling() {
 											<?php echo date_i18n(get_option('date_format'), strtotime($subscriber -> {$field -> slug})); ?>
 										<?php endif; ?>
 									<?php else : ?>
-										<?php echo esc_html( $subscriber -> {$field -> slug}); ?>
+										<?php echo $this -> escape_merge_field($subscriber -> {$field -> slug}); ?>
 									<?php endif; ?>
 								</td>
 							</tr>
@@ -9342,7 +9360,7 @@ function qp_scheduling() {
 							$Db -> model = $Subscriber -> model;
 							$Db -> save_field('authkey', $authkey, array('id' => $subscriber_id));
 							$Db -> model = $Subscriber -> model;
-                            $Db -> save_field('cookieauth', $authkey, array('id' => $subscriber_id));
+                                // Confirmation tokens must not replace the management login credential.
 							$Db -> model = $Subscriber -> model;
 							$Db -> save_field('authinprog', "Y", array('id' => $subscriber_id));
 						}
@@ -9394,13 +9412,17 @@ function qp_scheduling() {
 			$link = "";
 			try {
 				if (!empty($subscriber) && !empty($subscriber -> authkey)) {
-					$querystring = 'method=resubscribe&email=' . $subscriber -> email . '&mailinglists=' .  (is_array($subscriber -> mailinglists) ? implode(",", $subscriber -> mailinglists) : $subscriber -> mailinglists) . '&authkey=' . $subscriber -> authkey;
-					$url = $Html -> retainquery($querystring, $this -> get_managementpost(true));
+					$url = $Html -> retainquery(array(
+						'method' => 'resubscribe',
+						'email' => rawurlencode($subscriber -> email),
+						'mailinglists' => rawurlencode(is_array($subscriber -> mailinglists) ? implode(',', $subscriber -> mailinglists) : $subscriber -> mailinglists),
+						'authkey' => rawurlencode($subscriber -> authkey),
+					), $this -> get_managementpost(true));
 
 					if (!empty($urlonly)) {
 						$link = $url;
 					} else {
-						$link = '<a class="newsletters_resubscribe newsletters_link" href="' . $url . '">' . esc_html($this -> get_option('resubscribetext')) . '</a>';
+						$link = '<a class="newsletters_resubscribe newsletters_link" href="' . esc_url($url) . '">' . esc_html($this -> get_option('resubscribetext')) . '</a>';
 					}
 				}
 			}
@@ -9493,7 +9515,11 @@ function qp_scheduling() {
 						$subscriberauth = $subscriber -> cookieauth;
 					}
 
-					$url = $Html -> retainquery('method=loginauth&email=' . $subscriber -> email . '&subscriberauth=' . $subscriberauth, $this -> get_managementpost(true));
+					$url = $Html -> retainquery(array(
+						'method' => 'loginauth',
+						'email' => rawurlencode($subscriber -> email),
+						'subscriberauth' => rawurlencode($subscriberauth),
+					), $this -> get_managementpost(true));
 
 					if (!empty($theme_id)) {
 						global $wpdb, $Theme;
@@ -9513,7 +9539,7 @@ function qp_scheduling() {
 
 					if (empty($subscriber -> format) || $subscriber -> format == "html") {
 						$style = isset($style) ? $style : '';
-						$managelink = '<a class="newsletters_manage newsletters_link" href="' . $url . '" title="' . $linktext . '" style="' . $style . '">' . $linktext . '</a>';
+						$managelink = '<a class="newsletters_manage newsletters_link" href="' . esc_url($url) . '" title="' . esc_attr($linktext) . '" style="' . esc_attr($style) . '">' . $linktext . '</a>';
 					} else {
 						$managelink = $url;
 					}
@@ -9763,7 +9789,7 @@ function qp_scheduling() {
 					$subject = isset($subject) ? $subject : '';
 					
 					$newreplace = array(
-						isset($subscriber -> email) ? $subscriber -> email : '',
+						isset($subscriber -> email) ? $this -> escape_merge_field($subscriber -> email) : '',
 						$this -> gen_unsubscribe_link($subscriber, false, $theme_id, $history_id, false),
 						$this -> gen_unsubscribe_link($subscriber, false, $theme_id, $history_id, false, true),
 						$this -> gen_unsubscribe_link($subscriber, false, $theme_id, $history_id, true),
@@ -9789,7 +9815,7 @@ function qp_scheduling() {
 					if (!empty($Subscriber -> table_fields)) {
 						foreach ($Subscriber -> table_fields as $field => $attributes) {
 							$newsearch[$field] = '/\[(' . $this -> pre . '|news|newsletters_)field name="' . $field . '"\]/';
-							$newreplace[$field] = isset($subscriber -> {$field}) ? $subscriber -> {$field} : '';
+							$newreplace[$field] = isset($subscriber -> {$field}) ? addcslashes($this -> escape_merge_field($subscriber -> {$field}), '\\$') : '';
 						}
 					}
 
@@ -9804,9 +9830,7 @@ function qp_scheduling() {
 					$pattern = get_shortcode_regex(array("wpmlfield", "newsfield", "newsletters_field"));
 					
 					$message = preg_replace_callback("/" . $pattern . "/si", array($this, "replace_custom_field"), $message);
-					$message = htmlspecialchars_decode($message, ENT_NOQUOTES);
 					$subject = preg_replace_callback("/" . $pattern . "/si", array($this, "replace_custom_field"), $subject);
-					$subject = htmlspecialchars_decode($subject, ENT_NOQUOTES);
 
 					$this -> replace_subscriber = false;
 				// Process shortcodes from user
@@ -9864,7 +9888,7 @@ function qp_scheduling() {
 					);
 
 					$newreplace = array(
-						$user -> user_email,
+						$this -> escape_merge_field($user -> user_email),
 						$this -> gen_unsubscribe_link(false, $user, $theme_id, $history_id, false),
 						$this -> gen_unsubscribe_link(false, $user, $theme_id, $history_id, false, true),
 						$this -> gen_unsubscribe_link(false, $user, $theme_id, $history_id, true),
@@ -9890,9 +9914,7 @@ function qp_scheduling() {
 					$this -> replace_user = $user;
 					$pattern = get_shortcode_regex(array("wpmlfield", "newsfield", "newsletters_field"));
 					$message = preg_replace_callback("/" . $pattern . "/si", array($this, "replace_custom_field"), $message);
-					$message = htmlspecialchars_decode($message, ENT_NOQUOTES);
 					$subject = preg_replace_callback("/" . $pattern . "/si", array($this, "replace_custom_field"), $subject);
-					$subject = htmlspecialchars_decode($subject, ENT_NOQUOTES);
 
 					$this -> replace_user = false;
 				}
@@ -10043,6 +10065,14 @@ function qp_scheduling() {
 	        return $match[0];
 	    }
 	    
+		private function escape_merge_field($value) {
+			// Keep field values literal through shortcode expansion and inside HTML attributes.
+			return is_scalar($value) ? strtr(esc_html((string) $value), array(
+				'[' => '&#091;', ']' => '&#093;', '=' => '&#61;', '`' => '&#96;',
+				' ' => '&#32;', "\t" => '&#9;', "\n" => '&#10;', "\r" => '&#13;', "\f" => '&#12;',
+			)) : '';
+		}
+
 	    function replace_custom_field($matches = null) {
 			global $Db, $Field, $Html;
 	
@@ -10081,7 +10111,7 @@ function qp_scheduling() {
 						if (!empty($subscriber)) {
 							switch ($field -> type) {
 								case 'pre_country'		:
-									$shortcode_replace = $this -> Country() -> field('value', array('id' => $subscriber -> {$field -> slug}));
+									$shortcode_replace = $this -> escape_merge_field($this -> Country() -> field('value', array('id' => $subscriber -> {$field -> slug})));
 									break;
 								case 'pre_date'			:
 									$date = false;
@@ -10089,20 +10119,20 @@ function qp_scheduling() {
 										$date = @unserialize($subscriber -> {$field -> slug}, array('allowed_classes' => false));
 									}
 									if (!empty($date) && is_array($date)) {
-										$shortcode_replace = $date['y'] . '-' . $date['m'] . '-' . $date['d'];
+										$shortcode_replace = $this -> escape_merge_field($date['y'] . '-' . $date['m'] . '-' . $date['d']);
 									} else {
-										$shortcode_replace = date_i18n(get_option('date_format'), strtotime($subscriber -> {$field -> slug}));
+										$shortcode_replace = $this -> escape_merge_field(date_i18n(get_option('date_format'), strtotime($subscriber -> {$field -> slug})));
 									}
 									break;
 								case 'pre_gender'		:
 									$shortcode_replace = $Html -> gender($subscriber -> {$field -> slug});
 									break;
 								case 'checkbox'			:
-									$supoptions = maybe_unserialize($subscriber -> {$field -> slug});
+									$supoptions = wpmlSubscriber::decode_subscriber_field_options($subscriber -> {$field -> slug});
 									if (!empty($supoptions) && is_array($supoptions)) {
 										$replace = "";
 										foreach ($supoptions as $supopt) {
-											$replace .= '&raquo; ' . esc_html($fieldoptions[$supopt]) . "\r\n";
+											$replace .= '&raquo; ' . $this -> escape_merge_field($fieldoptions[$supopt]) . "\r\n";
 										}
 										$shortcode_replace = $replace;
 									} else {
@@ -10112,7 +10142,7 @@ function qp_scheduling() {
 								case 'radio'			:
 								case 'select'			:
 									$value = $subscriber -> {$field -> slug};
-									$shortcode_replace = esc_html($fieldoptions[$value]);
+									$shortcode_replace = $this -> escape_merge_field($fieldoptions[$value]);
 									break;
 								case 'special'			:
 									switch ($field -> slug) {
@@ -10122,28 +10152,24 @@ function qp_scheduling() {
 									}
 									break;
 								default					:
-									$value = $subscriber -> {$field -> slug};
-									if (!empty($value)) {
-										$varray = false;
-										if (is_string($value) && function_exists('is_serialized') && is_serialized($value)) {
-											$varray = @unserialize($value, array('allowed_classes' => false));
+									$value = isset($subscriber -> {$field -> slug}) ? $subscriber -> {$field -> slug} : '';
+									$values = false;
+									if (is_string($value) && function_exists('is_serialized') && is_serialized($value)) {
+										$values = @unserialize($value, array('allowed_classes' => false));
+									}
+
+									if (is_array($values)) {
+										$shortcode_replace = '';
+										$newline = (empty($subscriber -> format) || $subscriber -> format == "html") ? "<br/>" : "\r\n";
+										foreach ($values as $item) {
+											$shortcode_replace .= '&raquo; ' . $this -> escape_merge_field($item) . $newline;
 										}
-
-										if (is_array($varray)) {
-											$subscriber -> {$field -> slug} = '';
-											$newline = (empty($subscriber -> format) || $subscriber -> format == "html") ? "<br/>" : "\r\n";
-
-											foreach ($varray as $vkey => $vval) {
-												$subscriber -> {$field -> slug} .= '&raquo; ' . esc_html($vval) . $newline;
-											}
-										} else {
-											if (!empty($field -> type) && $field -> type == "textarea") {
-												$subscriber -> {$field -> slug} = wpautop($subscriber -> {$field -> slug});
-											}
+									} else {
+										$shortcode_replace = $this -> escape_merge_field($value);
+										if ($field -> type == "textarea" && $shortcode_replace !== '') {
+											$shortcode_replace = wpautop(str_replace(array('&#10;', '&#13;'), array("\n", "\r"), $shortcode_replace));
 										}
 									}
-	
-									$shortcode_replace = $subscriber -> {$field -> slug};
 									break;
 							}
 	
@@ -10164,7 +10190,7 @@ function qp_scheduling() {
 						} elseif (!empty($user)) {
 							switch ($field -> type) {
 								case 'email'				:
-									$shortcode_replace = $user -> user_email;
+									$shortcode_replace = $this -> escape_merge_field($user -> user_email);
 									break;
 								case 'special'				:
 									switch ($field -> slug) {
@@ -10181,11 +10207,11 @@ function qp_scheduling() {
 	
 									if (!empty($importusersfieldspre[$field -> id])) {
 										if (!empty($user -> {$importusersfieldspre[$field -> id]})) {
-											$shortcode_replace = $user -> {$importusersfieldspre[$field -> id]};
+											$shortcode_replace = $this -> escape_merge_field($user -> {$importusersfieldspre[$field -> id]});
 										}
 									} elseif (!empty($importusersfields[$field -> id])) {
 										if (!empty($user -> {$importusersfields[$field -> id]})) {
-											$shortcode_replace = $user -> {$importusersfields[$field -> id]};
+											$shortcode_replace = $this -> escape_merge_field($user -> {$importusersfields[$field -> id]});
 										}
 									}
 									break;
@@ -10203,7 +10229,7 @@ function qp_scheduling() {
 						}
 					} else {
 						if (isset($subscriber) && !empty($subscriber -> {$atts['name']})) {
-							return $prefix . wp_unslash($subscriber -> {$atts['name']});
+							return $prefix . $this -> escape_merge_field(wp_unslash($subscriber -> {$atts['name']}));
 						} elseif (isset($defaultvalue) &&  !empty($defaultvalue)) {
 							return trim($prefix . $defaultvalue) ;
 						}
@@ -11001,6 +11027,7 @@ function qp_scheduling() {
 				$wpml_textmessage = do_shortcode($wpml_textmessage);
 
 				$subject = $this -> process_set_variables($subscriber, $user, wp_unslash($subject), $history_id, $eunique, true);
+				$subject = html_entity_decode($subject, ENT_QUOTES, 'UTF-8');
 				$message = $this -> process_set_variables($subscriber, $user, wp_unslash($message), $history_id, $eunique);
 				$message = apply_filters('newsletters_execute_mail_message', $message);
 				$wpml_textmessage = $this -> process_set_variables($subscriber, $user, wp_unslash($wpml_textmessage), $history_id, $eunique);

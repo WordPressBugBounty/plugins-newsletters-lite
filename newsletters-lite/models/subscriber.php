@@ -723,6 +723,8 @@ if (!class_exists('wpmlSubscriber')) {
 			//global Wordpress variables
 
 			$data = (array) $data;
+            // Authentication state is server-managed, never supplied by an opt-in request.
+            unset($data['authkey'], $data['cookieauth'], $data['authinprog']);
 
 			global $wpdb, $Db, $Field, $Authnews, $Html, $SubscribersList, $Mailinglist;
 			$this -> errors = array();
@@ -946,6 +948,19 @@ if (!class_exists('wpmlSubscriber')) {
 
 
 
+		public static function decode_subscriber_field_options($value) {
+			// Legacy checkbox values may be serialized. Option values must be scalar.
+			if (is_string($value) && is_serialized($value)) {
+				$value = @unserialize(trim($value), array('allowed_classes' => false));
+			}
+
+			if (is_array($value)) {
+				return array_filter($value, 'is_scalar');
+			}
+
+			return is_scalar($value) ? $value : null;
+		}
+
 		function save($data = array(), $validate = true, $return_query = false, $skipsubscriberupdate = false, $emptyfields = false)
 		{
 			global $wpdb, $Html, $Db, $FieldsList, $Mailinglist, $SubscribersList,
@@ -995,7 +1010,18 @@ if (!class_exists('wpmlSubscriber')) {
 			}
 			//$this -> data = array($this -> model => (object) $r);
 			$this -> data = (object) $r;
-			extract($r, EXTR_SKIP);
+			$id = isset($r['id']) ? $r['id'] : null;
+			$email = isset($r['email']) ? $r['email'] : null;
+			$mailinglists = isset($r['mailinglists']) ? $r['mailinglists'] : null;
+			$justsubscribe = isset($r['justsubscribe']) ? $r['justsubscribe'] : null;
+			$fromregistration = isset($r['fromregistration']) ? $r['fromregistration'] : null;
+			$preventautoresponders = isset($r['preventautoresponders']) ? $r['preventautoresponders'] : null;
+			$listexpirations = isset($r['listexpirations']) ? $r['listexpirations'] : null;
+			$registered = $r['registered'];
+			$username = $r['username'];
+			$password = $r['password'];
+			$active = $r['active'];
+			$user_id = $r['user_id'];
 			$emailfield = $Field -> email_field();
 
 			if (!empty($id)) {
@@ -1015,7 +1041,9 @@ if (!class_exists('wpmlSubscriber')) {
 				}
 				//does a subscriber with this email address already exist?
 				elseif ($curr_id = $this -> email_exists($email)) {
-					if (empty($subscriber) || (!empty($subscriber) && $email != $subscriber -> email)) {
+					if (!empty($subscriber) && (int) $id !== (int) $curr_id) {
+						$this -> errors['email'] = __('Email address is already in use, try another.', 'wp-mailinglist');
+					} elseif (empty($subscriber)) {
 						$id = $curr_id;
 						$this -> id = $curr_id;
 						$this -> data -> id = $curr_id;
@@ -1134,12 +1162,28 @@ if (!class_exists('wpmlSubscriber')) {
 				}
 
 				if ( empty( $this->saved_fields ) ) {
-					$fieldsconditions['1'] = "1 AND `slug` != 'email' AND `slug` != 'list'";
 					$Db -> model = $Field -> model;
-					$fields = $Db -> find_all($fieldsconditions);
+					$fields = $Db -> find_all(array('1' => "1 AND `slug` != 'email' AND `slug` != 'list'"));
 
 					$this->saved_fields = $fields;
 				}
+
+				// Only subscriber columns belong in the write query.
+				$columns = array(
+					'id' => $id,
+					'email' => $email,
+					'registered' => $registered,
+					'user_id' => $user_id,
+					'owner_id' => $owner_id,
+					'owner_role' => $owner_role,
+				) + array_intersect_key($r, $defaults + array('is_active' => null, 'mandatory' => null));
+                // Ordinary subscriber saves cannot assign authentication state.
+                // Keep existing credentials; dedicated authentication methods manage changes.
+                $stored_auth = !empty($id) ? $this -> get($id, false) : false;
+                foreach (array('authkey', 'cookieauth', 'authinprog') as $auth_field) {
+                    $columns[$auth_field] = $stored_auth && isset($stored_auth -> {$auth_field})
+                        ? $stored_auth -> {$auth_field} : $defaults[$auth_field];
+                }
 
 				if (!empty($id)) {
 					$query = "UPDATE `" . $wpdb -> prefix . "" . $this -> table . "` SET";
@@ -1210,8 +1254,9 @@ if (!class_exists('wpmlSubscriber')) {
 										$fieldoptions = array_map('__', $fieldoptions);
 										$fieldoptions_lower = array_map('strtolower', array_change_key_case($fieldoptions, CASE_LOWER));
 
+										$data[$field -> slug] = self::decode_subscriber_field_options($data[$field -> slug]);
+
 										if (defined('NEWSLETTERS_IMPORTING')) {
-											$data[$field -> slug] = maybe_unserialize($data[$field -> slug]);
 											if (!empty($data[$field -> slug]) || $data[$field -> slug] == "0") {
 												$array = $data[$field -> slug];
 												if (!is_array($data[$field -> slug]) && strpos($data[$field -> slug], ",") !== false) {
@@ -1283,8 +1328,9 @@ if (!class_exists('wpmlSubscriber')) {
 					}
 
 					foreach (array_keys($this -> table_fields) as $field) {
-						if (!empty(${$field}) || ${$field} == "0") {
-							$query .= " `" . $field . "` = '" . esc_sql(${$field}) . "'";
+						$column_value = isset($columns[$field]) ? $columns[$field] : null;
+						if (!empty($column_value) || $column_value == "0") {
+							$query .= " `" . $field . "` = '" . esc_sql($column_value) . "'";
 
 							if ($c < count($this -> table_fields)) {
 								$query .= ", ";
@@ -1364,8 +1410,9 @@ if (!class_exists('wpmlSubscriber')) {
 										$fieldoptions = array_map('__', $fieldoptions);
 										$fieldoptions_lower = array_map('strtolower', array_change_key_case($fieldoptions, CASE_LOWER));
 
+										$data[$field -> slug] = self::decode_subscriber_field_options($data[$field -> slug]);
+
 										if (defined('NEWSLETTERS_IMPORTING')) {
-											$data[$field -> slug] = maybe_unserialize($data[$field -> slug]);
 											if (!empty($data[$field -> slug]) || $data[$field -> slug] == "0") {
 												$array = $data[$field -> slug];
 												if (!is_array($data[$field -> slug]) && strpos($data[$field -> slug], ",") !== false) {
@@ -1437,7 +1484,8 @@ if (!class_exists('wpmlSubscriber')) {
 					}
 
 					foreach (array_keys($this -> table_fields) as $field) {
-						$value = (!empty(${$field}) || ${$field} == "0") ? esc_sql(${$field}) : '';
+						$column_value = isset($columns[$field]) ? $columns[$field] : null;
+						$value = (!empty($column_value) || $column_value == "0") ? esc_sql($column_value) : '';
 
 						$query1 .= "`" . $field . "`";
 						$query2 .= "'" . $value . "'";
@@ -1499,18 +1547,18 @@ if (!class_exists('wpmlSubscriber')) {
 						}
 
 						/* Subscriber Options */
-						$fieldsconditions['1'] = "1 AND (`type` = 'radio' OR `type` = 'select' OR `type` = 'checkbox') AND `slug` != 'email' AND `slug` != 'list'";
 						$Db -> model = $Field -> model;
+						$option_fields = $Db -> find_all(array('1' => "1 AND (`type` = 'radio' OR `type` = 'select' OR `type` = 'checkbox') AND `slug` != 'email' AND `slug` != 'list'"));
+						if ($option_fields) {
+							foreach ($option_fields as $field) {
+								if (!in_array($field -> type, array('radio', 'select', 'checkbox'), true)) {
+									continue;
+								}
 
-						if ( empty( $this->saved_fields ) ) {
-							$this->saved_fields = $Db -> find_all($fieldsconditions);
-						}
-						if ($this->saved_fields) {
-							foreach ($this->saved_fields as $field) {
 								$this -> SubscribersOption() -> delete_all(array('subscriber_id' => $insertid, 'field_id' => $field -> id));
 
 								if (!empty($data[$field -> slug])) {
-									$subscriber_fieldoptions = maybe_unserialize($data[$field -> slug]);
+									$subscriber_fieldoptions = $this -> decode_subscriber_field_options($data[$field -> slug]);
 
 									if (!empty($subscriber_fieldoptions)) {
 										if (is_array($subscriber_fieldoptions)) {
@@ -1588,9 +1636,9 @@ if (!class_exists('wpmlSubscriber')) {
 
 						do_action($this -> pre . '_subscriber_saved', $insertid, $data);
 						do_action('newsletters_subscriber_saved', $insertid, $data);
-					}
 
-					return true;
+						return true;
+					}
 				} else {
 					return $query;
 				}
